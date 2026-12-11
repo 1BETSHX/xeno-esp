@@ -1,29 +1,22 @@
--- esp_visuals.lua — ESP + визуалы для Xeno
--- Красиво: Highlight, Box (Drawing), Name, Health, Tracer, Distance
-
+-- esp_visuals.lua — Чистый WH (Скелет + Тонкий Бокс) для Xeno
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 local CoreGui = game:GetService("CoreGui")
 
--- ====== НАСТРОЙКИ ======
 local Config = {
     Enabled = true,
+    Skeleton = true,
     Boxes = true,
     Names = true,
-    Health = true,
-    Tracers = true,
     Distance = true,
-    Glow = true,           -- Highlight-свечение
-    TeamCheck = false,     -- не рисовать своих
-    MaxDistance = 1500,
-    BoxColor = Color3.fromRGB(0, 255, 140),
-    EnemyColor = Color3.fromRGB(255, 60, 60),
-    TracerOrigin = "Bottom", -- "Bottom" / "Middle" / "Top"
+    MaxDistance = 2000,
+    Color = Color3.fromRGB(0, 255, 140),     -- Зеленый
+    EnemyColor = Color3.fromRGB(255, 60, 60), -- Красный
+    TeamCheck = false,
 }
 
--- ====== СЛУЖЕБНОЕ ======
 local ESP = { objects = {}, drawings = {} }
 
 local function newDrawing(kind, props)
@@ -39,200 +32,152 @@ local function clearPlayer(player)
     for _, d in pairs(obj.drawings or {}) do
         if d and d.Remove then d:Remove() end
     end
-    if obj.highlight then obj.highlight:Destroy() end
     ESP.objects[player] = nil
 end
 
--- ====== СОЗДАНИЕ ======
+-- Базовые кости для скелета (R6 и R15)
+local BonesR6 = {
+    {"Head", "Torso"}, {"Torso", "Left Arm"}, {"Torso", "Right Arm"},
+    {"Torso", "Left Leg"}, {"Torso", "Right Leg"}
+}
+local BonesR15 = {
+    {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
+    {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
+    {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
+    {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"}
+}
+
 local function createESP(player)
     if player == LocalPlayer then return end
     local char = player.Character
     if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local head = char:FindFirstChild("Head")
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if not (hrp and head and hum) then return end
+    if not hum then return end
+    if Config.TeamCheck and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then return end
 
-    if Config.TeamCheck and player.Team and LocalPlayer.Team
-        and player.Team == LocalPlayer.Team then return end
-
-    local color = Config.BoxColor
+    local color = Config.Color
     if player.Team and LocalPlayer.Team and player.Team ~= LocalPlayer.Team then
         color = Config.EnemyColor
     end
 
-    local obj = { drawings = {}, player = player, char = char, hrp = hrp, head = head, hum = hum }
+    local obj = { drawings = {}, player = player }
 
-    -- Highlight (свечение)
-    if Config.Glow then
-        local hl = Instance.new("Highlight")
-        hl.Name = "XenoESP"
-        hl.Adornee = char
-        hl.FillColor = color
-        hl.OutlineColor = Color3.new(1, 1, 1)
-        hl.FillTransparency = 0.5
-        hl.OutlineTransparency = 0
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Parent = CoreGui
-        obj.highlight = hl
-    end
-
-    -- Box
     if Config.Boxes then
-        obj.box = newDrawing("Square", {
-            Thickness = 2, Filled = false, Color = color,
-            Transparency = 1, Visible = false, ZIndex = 2
-        })
+        obj.box = newDrawing("Square", { Thickness = 1, Filled = false, Color = color, Transparency = 0.8, Visible = false, ZIndex = 2 })
     end
 
-    -- Name
     if Config.Names then
-        obj.name = newDrawing("Text", {
-            Size = 14, Center = true, Outline = true, Color = color,
-            Transparency = 1, Visible = false, ZIndex = 3
-        })
+        obj.name = newDrawing("Text", { Size = 13, Center = true, Outline = true, Color = color, Transparency = 1, Visible = false, ZIndex = 3 })
     end
-
-    -- Health
-    if Config.Health then
-        obj.healthBg = newDrawing("Square", {
-            Thickness = 1, Filled = true, Color = Color3.fromRGB(20, 20, 25),
-            Transparency = 0.7, Visible = false, ZIndex = 1
-        })
-        obj.healthFill = newDrawing("Square", {
-            Thickness = 0, Filled = true, Color = Color3.fromRGB(0, 255, 100),
-            Transparency = 1, Visible = false, ZIndex = 2
-        })
-    end
-
-    -- Tracer
-    if Config.Tracers then
-        obj.tracer = newDrawing("Line", {
-            Thickness = 2, Color = color, Transparency = 1, Visible = false, ZIndex = 1
-        })
-    end
-
-    -- Distance
+    
     if Config.Distance then
-        obj.dist = newDrawing("Text", {
-            Size = 12, Center = true, Outline = true,
-            Color = Color3.fromRGB(200, 200, 200),
-            Transparency = 1, Visible = false, ZIndex = 3
-        })
+        obj.dist = newDrawing("Text", { Size = 11, Center = true, Outline = true, Color = Color3.fromRGB(200, 200, 200), Transparency = 1, Visible = false, ZIndex = 3 })
+    end
+
+    if Config.Skeleton then
+        local isR15 = char:FindFirstChild("UpperTorso") ~= nil
+        local bones = isR15 and BonesR15 or BonesR6
+        obj.skeletonLines = {}
+        for i, _ in ipairs(bones) do
+            obj.skeletonLines[i] = newDrawing("Line", { Thickness = 1.5, Color = color, Transparency = 1, Visible = false, ZIndex = 1 })
+        end
     end
 
     ESP.objects[player] = obj
 end
 
--- ====== ОБНОВЛЕНИЕ (RenderStepped) ======
 RunService.RenderStepped:Connect(function()
     if not Config.Enabled then
         for p in pairs(ESP.objects) do clearPlayer(p) end
         return
     end
 
-    -- синхронизация списка игроков
     for _, p in pairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and not ESP.objects[p] then
             p.CharacterAdded:Connect(function() task.wait(0.5); createESP(p) end)
             createESP(p)
         end
     end
+
     for p in pairs(ESP.objects) do
         if not p.Parent or not p.Character then clearPlayer(p) end
     end
 
     for player, obj in pairs(ESP.objects) do
         local char = player.Character
-        if not char then clearPlayer(player); continue end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local head = char:FindFirstChild("Head")
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not (hrp and head and hum) then clearPlayer(player); continue end
-        if hum.Health <= 0 then clearPlayer(player); continue end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local head = char and char:FindFirstChild("Head")
 
-        local rootPos, headPos = hrp.Position, head.Position
-        local dist = (Camera.CFrame.Position - rootPos).Magnitude
-        if dist > Config.MaxDistance then
-            -- прячем всё
-            for _, d in pairs(obj.drawings or {}) do d.Visible = false end
-            if obj.box then obj.box.Visible = false end
-            if obj.name then obj.name.Visible = false end
-            if obj.healthBg then obj.healthBg.Visible = false end
-            if obj.healthFill then obj.healthFill.Visible = false end
-            if obj.tracer then obj.tracer.Visible = false end
-            if obj.dist then obj.dist.Visible = false end
+        if not (hum and hrp and head) or hum.Health <= 0 then
+            clearPlayer(player)
             continue
         end
 
-        local headScreen, onScreen = Camera:WorldToViewportPoint(headPos)
-        local rootScreen = Camera:WorldToViewportPoint(rootPos)
+        local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+        if dist > Config.MaxDistance then
+            if obj.box then obj.box.Visible = false end
+            if obj.name then obj.name.Visible = false end
+            if obj.dist then obj.dist.Visible = false end
+            if obj.skeletonLines then for _, l in ipairs(obj.skeletonLines) do l.Visible = false end end
+            continue
+        end
+
+        local headScreen, onScreen = Camera:WorldToViewportPoint(head.Position)
+        local rootScreen = Camera:WorldToViewportPoint(hrp.Position)
+
         if not onScreen then
             if obj.box then obj.box.Visible = false end
             if obj.name then obj.name.Visible = false end
-            if obj.healthBg then obj.healthBg.Visible = false end
-            if obj.healthFill then obj.healthFill.Visible = false end
-            if obj.tracer then obj.tracer.Visible = false end
             if obj.dist then obj.dist.Visible = false end
+            if obj.skeletonLines then for _, l in ipairs(obj.skeletonLines) do l.Visible = false end end
             continue
         end
 
-        -- размеры бокса
-        local h = math.abs(headScreen.Y - rootScreen.Y) * 1.8
-        local w = h * 0.55
-        local boxPos = Vector2.new(headScreen.X - w / 2, headScreen.Y - h * 0.15)
-
-        -- Box
+        -- 1. Бокс
         if obj.box then
+            local h = math.abs(headScreen.Y - rootScreen.Y) * 1.7
+            local w = h * 0.5
             obj.box.Size = Vector2.new(w, h)
-            obj.box.Position = boxPos
+            obj.box.Position = Vector2.new(headScreen.X - w/2, headScreen.Y - h*0.1)
             obj.box.Visible = true
         end
 
-        -- Name
-        if obj.name then
+        -- 2. Имя и Дистанция
+        if obj.name and obj.dist then
+            local h = math.abs(headScreen.Y - rootScreen.Y) * 1.7
             obj.name.Text = player.DisplayName or player.Name
-            obj.name.Position = Vector2.new(headScreen.X, boxPos.Y - 18)
+            obj.name.Position = Vector2.new(headScreen.X, headScreen.Y - h*0.1 - 16)
             obj.name.Visible = true
-        end
-
-        -- Health
-        if obj.healthBg and obj.healthFill then
-            local hp = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-            local barH = h
-            local barW = 3
-            obj.healthBg.Size = Vector2.new(barW, barH)
-            obj.healthBg.Position = Vector2.new(boxPos.X - barW - 4, boxPos.Y)
-            obj.healthBg.Visible = true
-            obj.healthFill.Size = Vector2.new(barW, barH * hp)
-            obj.healthFill.Position = Vector2.new(boxPos.X - barW - 4, boxPos.Y + barH * (1 - hp))
-            obj.healthFill.Color = Color3.fromRGB(
-                255 * (1 - hp), 255 * hp, 80
-            )
-            obj.healthFill.Visible = true
-        end
-
-        -- Tracer
-        if obj.tracer then
-            local vp = Camera.ViewportSize
-            local originY
-            if Config.TracerOrigin == "Bottom" then originY = vp.Y
-            elseif Config.TracerOrigin == "Middle" then originY = vp.Y / 2
-            else originY = 0 end
-            obj.tracer.From = Vector2.new(vp.X / 2, originY)
-            obj.tracer.To = Vector2.new(headScreen.X, headScreen.Y + h * 0.2)
-            obj.tracer.Visible = true
-        end
-
-        -- Distance
-        if obj.dist then
-            obj.dist.Text = string.format("[%d m]", math.floor(dist))
-            obj.dist.Position = Vector2.new(headScreen.X, boxPos.Y + h + 4)
+            
+            obj.dist.Text = string.format("[%dm]", math.floor(dist))
+            obj.dist.Position = Vector2.new(headScreen.X, headScreen.Y + h*0.9 + 2)
             obj.dist.Visible = true
+        end
+
+        -- 3. Скелет
+        if Config.Skeleton and obj.skeletonLines then
+            local isR15 = char:FindFirstChild("UpperTorso") ~= nil
+            local bones = isR15 and BonesR15 or BonesR6
+            for i, bonePair in ipairs(bones) do
+                local p1 = char:FindFirstChild(bonePair[1])
+                local p2 = char:FindFirstChild(bonePair[2])
+                local line = obj.skeletonLines[i]
+                if p1 and p2 and line then
+                    local s1, on1 = Camera:WorldToViewportPoint(p1.Position)
+                    local s2, on2 = Camera:WorldToViewportPoint(p2.Position)
+                    if on1 and on2 then
+                        line.From = Vector2.new(s1.X, s1.Y)
+                        line.To = Vector2.new(s2.X, s2.Y)
+                        line.Visible = true
+                    else
+                        line.Visible = false
+                    end
+                end
+            end
         end
     end
 end)
-
 Players.PlayerRemoving:Connect(clearPlayer)
-
-print("[XenoESP] loaded. visuals on.")
+print("[XenoWH] loaded. clean wallhack active.")
